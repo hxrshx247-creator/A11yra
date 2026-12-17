@@ -1,0 +1,6 @@
+/* v2 extension: "Needs your judgement" section. Existing tokens only. */
+.review-flags { margin-block: 2rem; padding: clamp(1rem, 3vw, 1.5rem); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.review-flags-intro, .review-flags-hint { color: var(--ink-muted); max-inline-size: var(--measure); }
+.review-flags-count { font-weight: 700; }
+.review-flags .finding-card h3 { font-family: var(--font-heading); overflow-wrap: anywhere; }
+.review-flags-message { font-weight: 700; margin-block-start: 1rem; }

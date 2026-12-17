@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { deleteDocument, getReaderPreview } from "../api/client";
 import type { ReaderPreview } from "../types/contract";
 import { useAudit } from "../hooks/useAudit";
+import { ReviewFlags } from "../components/ReviewFlags";
 import { usePageHeading } from "../hooks/usePageHeading";
 import { useWorkspace } from "../hooks/useProduct";
 import "../styles/audit.css";
@@ -92,6 +93,7 @@ export function AuditDashboard({ documentId }: { documentId: string }) {
               </li>;
             })}</ol>}
           </section>
+          <ReviewFlags documentId={documentId} canEdit={canEdit} />
         </>
       )}
     </main>
