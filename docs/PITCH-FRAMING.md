@@ -6,9 +6,7 @@ A11yra helps teachers find and repair accessibility barriers in Word documents b
 
 ## The problem
 
-Teaching material is often shared in formats that screen reader users cannot read. A 2021 study by the Vidhi Centre for Legal Policy sampled e-textbook chapters on the DIKSHA platform. It found that **90.5% of the 21 Tamil Nadu SCERT chapters sampled were totally inaccessible** to screen reader users ([Vidhi Centre for Legal Policy, March 2021](https://vidhilegalpolicy.in/research/how-accessible-is-education-for-students-with-visual-disabilities/)).
-
-> Check this figure against the full report before publishing it on slides or a submission form. The number above was taken from the report's summary page.
+Teaching material is often shared in formats that screen reader users cannot read: missing titles and languages, images without descriptions, tables without headers and links that say "click here".
 
 Most PDFs and e-textbooks are exported from a source file such as a Word document. Fixing the source is the cheapest place to fix accessibility: every format exported from it afterwards inherits the repair. That is why A11yra starts with `.docx`. PDF and scan intake are on the roadmap.
 
@@ -49,7 +47,7 @@ These limits are stated plainly in the app and the README.
 - **Equation repair.** Word equations are not converted or checked.
 - **Reading order repair.** Floating text boxes and images may be read out of order, and A11yra does not reorder them.
 - **Meaning.** A11yra can tell that a description is missing. It cannot tell whether a description is correct.
-- **LMS integration.** There is no direct connection to Moodle, Google Classroom or DIKSHA.
+- **LMS integration.** There is no direct connection to Moodle, Google Classroom or other learning platforms.
 - **Certification.** A11yra reports audit progress on six checks. It does not certify WCAG conformance.
 
 ## Roadmap
