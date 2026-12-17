@@ -65,7 +65,7 @@ async function runSpec(spec) {
 
 // Each spec gets fresh storage and server-side rate limits.
 const specs = process.argv.slice(2);
-const tests = specs.length ? specs : ["test-product.mjs", "test-teacher-ui.mjs", "test-reader.mjs", "test-public-pages.mjs"];
+const tests = specs.length ? specs : ["test-product.mjs", "test-teacher-ui.mjs", "test-reader.mjs", "test-public-pages.mjs", "test-review-flags.mjs"];
 for (const spec of tests) {
   if (await runSpec(spec) !== 0) process.exitCode = 1;
 }
