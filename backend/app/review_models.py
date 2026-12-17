@@ -28,3 +28,22 @@ class ReviewFlag(BaseModel):
 
 class ReviewFlagList(BaseModel):
     flags: list[ReviewFlag]
+
+
+class Suggestion(BaseModel):
+    """A value the teacher can copy into the fix form. Never applied automatically."""
+
+    value: str
+    source: str
+    label: str | None = None
+
+
+class Hint(BaseModel):
+    kind: Literal["context", "checklist"]
+    text: str
+
+
+class FixHints(BaseModel):
+    finding_id: str
+    suggestions: list[Suggestion]
+    hints: list[Hint]

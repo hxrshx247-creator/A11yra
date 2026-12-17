@@ -15,3 +15,7 @@ export interface ReviewFlag {
 }
 
 export interface ReviewFlagList { flags: ReviewFlag[] }
+
+export interface Suggestion { value: string; source: string; label?: string | null }
+export interface Hint { kind: "context" | "checklist"; text: string }
+export interface FixHints { finding_id: string; suggestions: Suggestion[]; hints: Hint[] }

@@ -4,3 +4,22 @@
 .review-flags-count { font-weight: 700; }
 .review-flags .finding-card h3 { font-family: var(--font-heading); overflow-wrap: anywhere; }
 .review-flags-message { font-weight: 700; margin-block-start: 1rem; }
+
+/* v2 extension: "Suggested fix" panel on the Fix page. */
+.fix-hints { padding: clamp(1rem, 3vw, 1.5rem); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.fix-hints h2, .fix-hints h3 { font-family: var(--font-heading); }
+.fix-hints h3 { font-size: var(--h3, 1.2rem); margin-block: 1.25rem .4rem; }
+.fix-hints-intro, .fix-suggestion-source { color: var(--ink-muted); max-inline-size: var(--measure); }
+.fix-suggestions { display: grid; gap: .9rem; padding: 0; margin: 1rem 0 0; list-style: none; }
+.fix-suggestions li { padding: .85rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--wash); }
+.fix-suggestions p { margin: 0 0 .4rem; overflow-wrap: anywhere; }
+.fix-suggestion-value { font-weight: 700; }
+.fix-hints-list { margin: 0; padding-inline-start: 1.25rem; max-inline-size: var(--measure); overflow-wrap: anywhere; }
+.fix-hints-list li + li { margin-top: .35rem; }
+.fix-hints-message { font-weight: 700; margin-block-start: 1rem; }
+@media (min-width: 58em) {
+  .fix-layout:has(> .fix-hints) > .finding-card { grid-row: span 2; }
+  .fix-layout > .fix-hints, .fix-layout:has(> .fix-hints) > .repair-form { grid-column: 2; }
+}
+.fix-hints-more { margin-block-start: 1rem; }
+.fix-hints-more > summary { min-block-size: var(--target); padding-block: .55rem; color: var(--steel-deep); font-weight: 700; }

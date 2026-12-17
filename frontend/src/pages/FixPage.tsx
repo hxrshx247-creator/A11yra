@@ -4,6 +4,7 @@ import { dismissHeadingCandidate } from "../api/client";
 import { FindingCard } from "../components/FindingCard";
 import { FixForm, FIX_TYPES } from "../components/FixForm";
 import { DocumentPreview } from "../components/DocumentPreview";
+import { FixHints } from "../components/FixHints";
 import { Button, ButtonLink } from "../components/Button";
 import { Icon } from "../components/Icon";
 import { useAudit } from "../hooks/useAudit";
@@ -39,6 +40,7 @@ export function FixPage({ documentId, findingId }: { documentId: string; finding
       {shownFinding && (
         <div className="fix-layout">
           <FindingCard finding={shownFinding} />
+          {type && canFix && <FixHints documentId={documentId} finding={shownFinding} />}
           {type && canFix && (
             <FixForm documentId={documentId} finding={shownFinding} type={type} onApplied={() => {
               setApplied(true);
