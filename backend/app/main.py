@@ -31,7 +31,6 @@ from app.product.http import ProductHTTP
 from app.product.mail import Mailer
 from app.product.retention import cleanup, send_expiry_notices
 from app.product.security import RateLimiter, app_secret
-from app.review import routes as review_routes
 
 DEFAULT_ORIGINS = "http://127.0.0.1:5173,http://localhost:5173"
 
@@ -124,8 +123,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="A11yra", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url="/api/openapi.json")
-for routes in (router, auth.router, workspaces.router, documents.router, billing.router, integration.router,
-               review_routes.router):
+for routes in (router, auth.router, workspaces.router, documents.router, billing.router, integration.router):
     app.include_router(routes)
 app.add_middleware(ProductHTTP)
 app.add_middleware(CORSMiddleware, allow_origins=allowed_origins(), allow_credentials=True,
