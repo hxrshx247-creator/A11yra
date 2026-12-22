@@ -6,6 +6,21 @@ from app.audit._body import BODY_CONTENT, body_paragraphs, excerpt, visible_text
 from app.models import Check, CheckResult, Finding
 
 DECORATIVE_TAG = "{http://schemas.microsoft.com/office/drawing/2017/decorative}decorative"
+FILENAME = re.compile(
+    r"[^\\/]+\.(?:png|jpe?g|jfif|gif|bmp|svg|tiff?|webp|hei[cf]|avif|emf|wmf)", re.IGNORECASE
+)
+# Generic names such as "Picture 1", "image1", and "IMG_2041".
+PLACEHOLDER = re.compile(r"(?:image|img|picture|pic|photo|graphic)[\s_-]*\d*", re.IGNORECASE)
+
+
+def alt_text_issue(description: str) -> str | None:
+    """Identify alt text that is only a filename or a generic placeholder."""
+    description = description.strip()
+    if FILENAME.fullmatch(description):
+        return "filename"
+    if PLACEHOLDER.fullmatch(description):
+        return "placeholder"
+    return None
 
 
 def _is_decorative(properties) -> bool:
@@ -39,8 +54,8 @@ def check_images(document: Document) -> tuple[Check, list[Finding]]:
         description = properties.get("descr", "").strip() if properties is not None else ""
         if properties is not None and _is_decorative(properties):
             continue
-        looks_like_filename = bool(description and re.fullmatch(r"[^\\/]+\.(?:png|jpe?g|gif|bmp|svg|tiff?)", description, re.IGNORECASE))
-        if description and not looks_like_filename:
+        issue = alt_text_issue(description)
+        if description and issue is None:
             continue
 
         paragraph = paragraphs[paragraph_index]
@@ -50,8 +65,8 @@ def check_images(document: Document) -> tuple[Check, list[Finding]]:
             nearby = ""
         name = f"Image {image_index + 1}"
         context = f' The next paragraph reads “{nearby}”.' if nearby else ""
-        evidence = (f'{name} uses “{excerpt(description)}” as alt text, which looks like a filename.'
-                    if looks_like_filename else f"{name} in paragraph {paragraph_index + 1} has no alt text.")
+        evidence = (f'{name} uses “{excerpt(description)}” as alt text, which looks like a {issue}.'
+                    if issue else f"{name} in paragraph {paragraph_index + 1} has no alt text.")
         barrier = (f'Readers hear the caption “{nearby}” and may miss the visual details it refers to.'
                    if nearby else f'A screen reader may announce {name.lower()} without telling the reader what it shows.'
                    if not description else f'A screen reader may announce “{excerpt(description)}” without explaining the picture.')
@@ -69,7 +84,7 @@ def check_images(document: Document) -> tuple[Check, list[Finding]]:
             suggestion=suggestion,
             severity="medium",
             confidence="high",
-            status="needs_review" if looks_like_filename else "open",
+            status="needs_review" if issue else "open",
             fixable="teacher_approved",
             preview=description or None,
         ))

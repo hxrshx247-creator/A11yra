@@ -1,10 +1,18 @@
+from uuid import uuid4
+
 import pytest
+from bs4 import BeautifulSoup
 from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
-from app.audit.links import check_links
-from scripts.make_fixtures import add_link
+from app.audit.links import check_links, iter_links
+from app.audit.reader_preview import build_reader_preview
+from app.audit.runner import run_audit
+from app.export.html_export import convert_docx_to_html
+from app.models import Fix, FixPayload
+from app.repair.service import apply_fixes
+from scripts.make_fixtures import add_field, add_link
 
 
 def test_broken_fixture_has_generic_link(broken_doc):
@@ -21,7 +29,8 @@ def test_clean_fixture_has_descriptive_link(clean_doc):
     assert not findings
 
 
-@pytest.mark.parametrize("label", [" CLICK  HERE! ", "here", "Link", "https://example.org/a", "www.example.org"])
+@pytest.mark.parametrize("label", [" CLICK  HERE! ", "here", "Link", "https://example.org/a", "www.example.org",
+                                   "Learn more", "more", "More info", "this link", "Details"])
 def test_flags_generic_text_and_raw_addresses_in_a_table(label):
     document = Document()
     document.add_paragraph("Intro")
@@ -58,3 +67,102 @@ def test_unlinked_url_is_plain_text():
     check, findings = check_links(document)
     assert check.result == "not_evaluated"
     assert not findings
+
+
+@pytest.mark.parametrize("label", ["More about stacks", "Learn more about queues", "Course details"])
+def test_descriptive_label_containing_a_generic_word_passes(label):
+    document = Document()
+    add_link(document.add_paragraph(), label)
+    check, findings = check_links(document)
+    assert check.result == "passed"
+    assert not findings
+
+
+def test_complex_field_link_is_audited_previewed_and_repaired(tmp_path):
+    document = Document()
+    paragraph = document.add_paragraph("Before ")
+    add_link(paragraph, "Weekly study group schedule")
+    paragraph.add_run(" middle ")
+    add_field(paragraph, ' HYPERLINK "https://example.org/stack-reference" ', "Click ", "here")
+    paragraph.add_run(" after")
+
+    audit = run_audit(document, uuid4())
+    finding, = [item for item in audit.findings if item.check_id == "links"]
+    assert finding.id == "link-001-002"
+    assert finding.locator == {"paragraph_index": 0, "link_index": 1}
+    assert "example.org/stack-reference" in finding.evidence
+    assert finding.suggested_value == "Stack reference"
+
+    preview = build_reader_preview(document, audit, "original")
+    link, = [item for item in preview.items if item.finding_id == finding.id]
+    assert (link.text, link.issue) == ("Link: Click here", "generic")
+
+    path = tmp_path / "links.docx"
+    document.save(path)
+    page = BeautifulSoup(convert_docx_to_html(path.read_bytes(), flags=[finding]), "html.parser")
+    flag = page.find(id=f"finding-{finding.id}")
+    assert flag.find_parent("article") is not None
+    assert flag.find_next("a").get_text() == "Click here"
+
+    fix = Fix(finding_id=finding.id, type="set_link_text", payload=FixPayload(new_text="Stack reference"))
+    assert apply_fixes(document, audit, [fix]).applied
+    document.save(path)
+    repaired = Document(path)
+    assert check_links(repaired)[0].result == "passed"
+    assert repaired.paragraphs[0].text == "Before Weekly study group schedule middle Stack reference after"
+    page = BeautifulSoup(convert_docx_to_html(path.read_bytes()), "html.parser")
+    assert page.find("a", href="https://example.org/stack-reference").get_text() == "Stack reference"
+
+
+def test_other_complex_fields_are_not_links():
+    document = Document()
+    add_field(document.add_paragraph(), " PAGE ", "here")
+    check, findings = check_links(document)
+    assert check.result == "not_evaluated"
+    assert not findings
+
+
+def test_nested_field_text_belongs_to_the_enclosing_link():
+    document = Document()
+    paragraph = document.add_paragraph()
+    add_field(paragraph, r' HYPERLINK \l "_Toc1" ', "Stacks ")
+    end = paragraph.runs[-1]._r
+    add_field(paragraph, r" PAGEREF _Toc1 \h ", "4")
+    paragraph._p.append(end)
+
+    link, = iter_links(paragraph._p)
+
+    assert link.label == "Stacks 4"
+
+
+def test_link_inside_a_field_that_spans_paragraphs_is_checked():
+    document = Document()
+    first = document.add_paragraph()
+    add_field(first, r' TOC \o "1-3" ')
+    end = first.runs[-1]._r
+    add_field(first, r' HYPERLINK \l "_Toc1" ', "Stacks")
+    second = document.add_paragraph()
+    add_field(second, r' HYPERLINK \l "_Toc2" ', "here")
+    second._p.append(end)
+
+    _, findings = check_links(document)
+
+    finding, = findings
+    assert finding.locator == {"paragraph_index": 1, "link_index": 0}
+    assert "bookmark “_Toc2”" in finding.evidence
+
+
+def test_repair_rejects_a_saved_position_that_now_points_to_a_descriptive_link():
+    document = Document()
+    paragraph = document.add_paragraph()
+    add_link(paragraph, "click here")
+    audit = run_audit(document, uuid4())
+    finding, = [item for item in audit.findings if item.check_id == "links"]
+    paragraph._p.remove(paragraph.hyperlinks[0]._element)
+    add_link(paragraph, "Weekly study group schedule")
+
+    fix = Fix(finding_id=finding.id, type="set_link_text", payload=FixPayload(new_text="Stack reference"))
+    result = apply_fixes(document, audit, [fix])
+
+    assert not result.applied
+    assert paragraph.text == "Weekly study group schedule"
