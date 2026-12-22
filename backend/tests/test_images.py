@@ -1,8 +1,13 @@
+from uuid import uuid4
+
+import pytest
 from docx import Document
 from docx.oxml import OxmlElement
 from lxml.etree import SubElement
 
 from app.audit.images import DECORATIVE_TAG, check_images
+from app.audit.reader_preview import build_reader_preview
+from app.audit.runner import run_audit
 from scripts.make_fixtures import attendance_chart
 
 
@@ -60,3 +65,30 @@ def test_no_pictures_is_not_evaluated():
     check, findings = check_images(Document())
     assert check.result == "not_evaluated"
     assert not findings
+
+
+@pytest.mark.parametrize(("description", "kind"), [
+    ("chart.png", "filename"), ("IMG_2041.webp", "filename"), ("photo.heic", "filename"),
+    ("Picture 1", "placeholder"), ("image1", "placeholder"), ("IMG_2041", "placeholder"), ("Photo", "placeholder"),
+])
+def test_filenames_and_placeholders_are_flagged_in_audit_and_preview(broken_doc, description, kind):
+    broken_doc.inline_shapes[0]._inline.docPr.set("descr", description)
+
+    audit = run_audit(broken_doc, uuid4())
+
+    finding, = [item for item in audit.findings if item.check_id == "images"]
+    assert finding.status == "needs_review"
+    assert f"looks like a {kind}" in finding.evidence
+    preview = build_reader_preview(broken_doc, audit, "original")
+    image, = [item for item in preview.items if item.type == "image"]
+    assert (image.issue, image.finding_id) == ("needs_review", finding.id)
+
+
+@pytest.mark.parametrize("description", ["Picture of a stack of plates", "Image 1 shows a queue", "Photosynthesis"])
+def test_descriptions_that_start_like_placeholders_pass(broken_doc, description):
+    broken_doc.inline_shapes[0]._inline.docPr.set("descr", description)
+    audit = run_audit(broken_doc, uuid4())
+    assert not [item for item in audit.findings if item.check_id == "images"]
+    preview = build_reader_preview(broken_doc, audit, "original")
+    image, = [item for item in preview.items if item.type == "image"]
+    assert image.issue is None

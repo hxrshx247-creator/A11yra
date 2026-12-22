@@ -1,23 +1,87 @@
 import re
+from dataclasses import dataclass
 from urllib.parse import unquote, urlsplit
 
 from docx.document import Document
 from docx.oxml.ns import qn
+from docx.oxml.xmlchemy import BaseOxmlElement
 
-from app.audit._body import BODY_CONTENT, body_paragraphs, excerpt, visible_text
+from app.audit._body import BODY_CONTENT, body_paragraphs, excerpt, visible_text, visible_text_nodes
 from app.models import Check, CheckResult, Finding
 
-GENERIC_LABELS = {"click here", "here", "link", "read more"}
+GENERIC_LABELS = {
+    "click here", "details", "here", "learn more", "link", "more", "more info", "read more", "this link",
+}
 
 
-def iter_link_elements(paragraph):
-    """Yield links in a paragraph in document order."""
-    elements = paragraph.xpath(f".//*[self::w:hyperlink or self::w:fldSimple][{BODY_CONTENT}]")
-    for element in elements:
-        if element.tag == qn("w:hyperlink") or re.match(
-            r"\s*HYPERLINK(?:\s|$)", element.get(qn("w:instr"), ""), re.IGNORECASE
-        ):
-            yield element
+@dataclass
+class Link:
+    """A Word hyperlink element or field and the text nodes that make up its label."""
+
+    element: BaseOxmlElement  # For a complex field, the run that opens it.
+    text_nodes: list[BaseOxmlElement]
+    instruction: str = ""
+
+    @property
+    def label(self) -> str:
+        return "".join(node.text or "" for node in self.text_nodes)
+
+
+@dataclass
+class _ComplexField:
+    link: Link
+    in_result: bool = False
+    closed: bool = False
+
+
+def _is_hyperlink(instruction: str) -> bool:
+    return re.match(r"\s*HYPERLINK(?:\s|$)", instruction, re.IGNORECASE) is not None
+
+
+def iter_links(paragraph):
+    """Yield links in a paragraph in document order.
+
+    Word stores a complex field as sibling runs: begin, instruction, separate, result, end.
+    Fields can nest. A field that continues into another paragraph is not treated as a link.
+    """
+    links: list[Link | _ComplexField] = []
+    open_fields: list[_ComplexField] = []
+    nodes = paragraph.xpath(
+        ".//*[self::w:hyperlink or self::w:fldSimple or self::w:fldChar or self::w:instrText or self::w:t]"
+        f"[{BODY_CONTENT}]"
+    )
+    for node in nodes:
+        if node.tag == qn("w:hyperlink"):
+            links.append(Link(node, visible_text_nodes(node)))
+        elif node.tag == qn("w:fldSimple"):
+            instruction = node.get(qn("w:instr"), "")
+            if _is_hyperlink(instruction):
+                links.append(Link(node, visible_text_nodes(node), instruction))
+        elif node.tag == qn("w:fldChar"):
+            kind = node.get(qn("w:fldCharType"))
+            if kind == "begin":
+                field = _ComplexField(Link(node.getparent(), []))
+                links.append(field)
+                open_fields.append(field)
+            elif open_fields and kind == "separate":
+                open_fields[-1].in_result = True
+            elif open_fields and kind == "end":
+                open_fields.pop().closed = True
+        elif node.tag == qn("w:instrText"):
+            if open_fields and not open_fields[-1].in_result:
+                open_fields[-1].link.instruction += node.text or ""
+        else:
+            for field in open_fields:
+                # Text inside a field's instruction is not part of any enclosing label.
+                if not field.in_result:
+                    break
+                field.link.text_nodes.append(node)
+
+    for link in links:
+        if isinstance(link, Link):
+            yield link
+        elif link.closed and _is_hyperlink(link.link.instruction):
+            yield link.link
 
 
 def link_label_issue(label: str) -> str | None:
@@ -30,10 +94,11 @@ def link_label_issue(label: str) -> str | None:
     return None
 
 
-def _destination(document, link):
-    relationship = document.part.rels.get(link.get(qn("r:id")))
-    anchor = link.get(qn("w:anchor"))
-    field = re.match(r'\s*HYPERLINK\s+(?:"([^"]+)"|(\S+))', link.get(qn("w:instr"), ""), re.I)
+def _destination(document, link: Link):
+    relationship = document.part.rels.get(link.element.get(qn("r:id")))
+    bookmark = re.search(r'\\l\s+(?:"([^"]+)"|(\S+))', link.instruction, re.I)
+    anchor = (bookmark[1] or bookmark[2]) if bookmark else link.element.get(qn("w:anchor"))
+    field = re.match(r'\s*HYPERLINK\s+(?:"([^"]+)"|([^\s\\]\S*))', link.instruction, re.I)
     target = relationship.target_ref if relationship else (field[1] or field[2]) if field else ""
     try:
         url = urlsplit(target)
@@ -52,9 +117,9 @@ def check_links(document: Document) -> tuple[Check, list[Finding]]:
     findings: list[Finding] = []
     link_count = 0
     for paragraph_index, paragraph in enumerate(body_paragraphs(document)):
-        for link_index, link in enumerate(iter_link_elements(paragraph)):
+        for link_index, link in enumerate(iter_links(paragraph)):
             link_count += 1
-            label = visible_text(link)
+            label = link.label
             kind = link_label_issue(label)
             if kind is None:
                 continue

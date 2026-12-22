@@ -49,6 +49,26 @@ def add_link(paragraph: Paragraph, text: str) -> None:
     paragraph._p.append(hyperlink)
 
 
+def add_field(paragraph: Paragraph, instruction: str, *label: str) -> None:
+    """Add a complex field, splitting its instruction and label across runs as Word does."""
+    def marker(kind):
+        element = OxmlElement("w:fldChar")
+        element.set(qn("w:fldCharType"), kind)
+        paragraph.add_run()._r.append(element)
+
+    marker("begin")
+    middle = len(instruction) // 2
+    for part in (instruction[:middle], instruction[middle:]):
+        element = OxmlElement("w:instrText")
+        element.set(qn("xml:space"), "preserve")
+        element.text = part
+        paragraph.add_run()._r.append(element)
+    marker("separate")
+    for text in label:
+        paragraph.add_run(text)
+    marker("end")
+
+
 def make_handout(path: Path, *, clean: bool) -> None:
     document = Document()
     document.core_properties.title = "Study group handout" if clean else ""

@@ -6,10 +6,10 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from lxml.etree import SubElement
 
-from app.audit._body import body_paragraphs, visible_text_nodes
+from app.audit._body import body_paragraphs
 from app.audit.images import DECORATIVE_TAG, iter_picture_properties
 from app.audit.language import primary_language
-from app.audit.links import iter_link_elements, link_label_issue
+from app.audit.links import iter_links, link_label_issue
 from app.audit.tables import body_tables, table_rows
 from app.models import Finding, FixPayload
 
@@ -109,10 +109,13 @@ def set_link_text(document: Document, finding: Finding, payload: FixPayload) -> 
     if paragraph_index >= len(paragraphs):
         raise RepairRejected("The link’s paragraph could not be found.")
     index = _index(finding, "link_index")
-    link = next(islice(iter_link_elements(paragraphs[paragraph_index]), index, index + 1), None)
-    nodes = visible_text_nodes(link) if link is not None else []
+    link = next(islice(iter_links(paragraphs[paragraph_index]), index, index + 1), None)
+    nodes = link.text_nodes if link is not None else []
     if not nodes:
         raise RepairRejected("The link text could not be found.")
+    # Link positions saved by an older audit may now refer to a different link.
+    if link_label_issue(link.label) is None:
+        raise RepairRejected("The saved finding no longer matches this link. Re-audit the document and try again.")
 
     # Retain the link and its destination. Reuse the first text node's formatting.
     nodes[0].text = label

@@ -1,5 +1,3 @@
-import re
-
 from docx.document import Document as WordDocument
 from docx.oxml.ns import qn
 from docx.table import Table
@@ -9,9 +7,9 @@ from docx.enum.style import WD_STYLE_TYPE
 
 from app.audit._body import body_paragraphs, visible_text, word_flag, word_value
 from app.audit.headings import _heading_level, _style_chain
-from app.audit.images import DECORATIVE_TAG, iter_picture_properties
+from app.audit.images import DECORATIVE_TAG, alt_text_issue, iter_picture_properties
 from app.audit.language import DEFAULT_LANGUAGE_PATH, primary_language
-from app.audit.links import iter_link_elements, link_label_issue
+from app.audit.links import iter_links, link_label_issue
 from app.audit.tables import body_tables, table_rows
 from app.audit.title import PLACEHOLDER_TITLE
 from app.models import Audit, ReaderItem, ReaderPreview
@@ -63,9 +61,7 @@ def build_reader_preview(document: WordDocument, audit: Audit, version: str) -> 
                     marker.get("val") in {"1", "true"} for marker in props.iter(DECORATIVE_TAG)
                 )
                 fid = f"img-{image_index:03d}"
-                image_issue = not decorative and (not alt or bool(
-                    re.fullmatch(r"[^\\/]+\.(?:png|jpe?g|gif|bmp|svg|tiff?)", alt, re.IGNORECASE)
-                ))
+                image_issue = not decorative and (not alt or alt_text_issue(alt) is not None)
                 items.append(ReaderItem(type="image", text=("Image: decorative, skipped" if decorative else
                                    f"Image: {alt}" if alt else "Image: no description"),
                                    issue="needs_review" if image_issue and alt else "missing" if image_issue else None,
@@ -86,8 +82,8 @@ def build_reader_preview(document: WordDocument, audit: Audit, version: str) -> 
                 else:
                     items.append(ReaderItem(type="paragraph", text=text, issue="review" if paragraph_finding else None,
                                             finding_id=paragraph_finding.id if paragraph_finding else None))
-            for link_index, link in enumerate(iter_link_elements(block._p)):
-                label = visible_text(link).strip()
+            for link_index, link in enumerate(iter_links(block._p)):
+                label = link.label.strip()
                 if label:
                     issue = link_label_issue(label)
                     fid = f"link-{para_index:03d}-{link_index + 1:03d}"

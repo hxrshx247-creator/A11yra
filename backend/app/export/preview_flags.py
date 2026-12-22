@@ -3,7 +3,7 @@ from docx.oxml.ns import qn
 
 from app.audit._body import body_paragraphs
 from app.audit.images import iter_picture_drawings
-from app.audit.links import iter_link_elements
+from app.audit.links import iter_links
 from app.audit.tables import body_tables, table_rows
 from app.models import Finding
 
@@ -34,7 +34,8 @@ def insert_preview_flags(document, findings: list[Finding], prefix: str) -> None
                 drawing = image[1]
                 target = next(iter(drawing.xpath("ancestor::w:r[1]")), None)
         elif finding.check_id == "links" and paragraph is not None:
-            target = item(list(iter_link_elements(paragraph)), locator.get("link_index"))
+            link = item(list(iter_links(paragraph)), locator.get("link_index"))
+            target = link.element if link is not None else None
         elif finding.check_id == "tables":
             table = item(tables, locator.get("table_index"))
             rows = table_rows(table) if table is not None else []
