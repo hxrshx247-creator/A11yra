@@ -9,7 +9,7 @@ from lxml.etree import SubElement
 from app.audit._body import body_paragraphs
 from app.audit.images import DECORATIVE_TAG, iter_picture_properties
 from app.audit.language import primary_language
-from app.audit.links import iter_links, link_label_issue
+from app.audit.links import find_link, link_label_issue
 from app.audit.tables import body_tables, table_rows
 from app.models import Finding, FixPayload
 
@@ -109,11 +109,11 @@ def set_link_text(document: Document, finding: Finding, payload: FixPayload) -> 
     if paragraph_index >= len(paragraphs):
         raise RepairRejected("The link’s paragraph could not be found.")
     index = _index(finding, "link_index")
-    link = next(islice(iter_links(paragraphs[paragraph_index]), index, index + 1), None)
+    link = find_link(document, paragraph_index, index)
     nodes = link.text_nodes if link is not None else []
     if not nodes:
         raise RepairRejected("The link text could not be found.")
-    # Link positions saved by an older audit may now refer to a different link.
+    # Never overwrite a good label if a saved position does not match the audited link.
     if link_label_issue(link.label) is None:
         raise RepairRejected("The saved finding no longer matches this link. Re-audit the document and try again.")
 

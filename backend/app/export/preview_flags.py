@@ -3,7 +3,7 @@ from docx.oxml.ns import qn
 
 from app.audit._body import body_paragraphs
 from app.audit.images import iter_picture_drawings
-from app.audit.links import iter_links
+from app.audit.links import links_by_paragraph
 from app.audit.tables import body_tables, table_rows
 from app.models import Finding
 
@@ -17,6 +17,7 @@ def insert_preview_flags(document, findings: list[Finding], prefix: str) -> None
     """Add temporary bookmarks at audit locations in the preview copy."""
     paragraphs = body_paragraphs(document)
     images = list(iter_picture_drawings(document))
+    links = links_by_paragraph(document)
     tables = body_tables(document)
     next_id = max((int(value) for value in document.element.xpath(".//w:bookmarkStart/@w:id")
                    if value.isascii() and value.isdecimal() and len(value) < 10), default=0) + 1
@@ -34,7 +35,8 @@ def insert_preview_flags(document, findings: list[Finding], prefix: str) -> None
                 drawing = image[1]
                 target = next(iter(drawing.xpath("ancestor::w:r[1]")), None)
         elif finding.check_id == "links" and paragraph is not None:
-            link = item(list(iter_links(paragraph)), locator.get("link_index"))
+            link = next((link for link in links[locator["paragraph_index"]]
+                         if link.index == locator.get("link_index")), None)
             target = link.element if link is not None else None
         elif finding.check_id == "tables":
             table = item(tables, locator.get("table_index"))
