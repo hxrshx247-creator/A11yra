@@ -9,7 +9,7 @@ from app.audit._body import body_paragraphs, visible_text, word_flag, word_value
 from app.audit.headings import _heading_level, _style_chain
 from app.audit.images import DECORATIVE_TAG, alt_text_issue, iter_picture_properties
 from app.audit.language import DEFAULT_LANGUAGE_PATH, primary_language
-from app.audit.links import iter_links, link_label_issue
+from app.audit.links import link_label_issue, links_by_paragraph
 from app.audit.tables import body_tables, table_rows
 from app.audit.title import PLACEHOLDER_TITLE
 from app.models import Audit, ReaderItem, ReaderPreview
@@ -47,6 +47,7 @@ def build_reader_preview(document: WordDocument, audit: Audit, version: str) -> 
                             finding_id="language-default-missing" if not usable_lang else None))
 
     paragraph_numbers = {element: index for index, element in enumerate(body_paragraphs(document), 1)}
+    paragraph_links = links_by_paragraph(document)
     table_numbers = {element: index for index, element in enumerate(body_tables(document), 1)}
     pictures_by_paragraph = {}
     for image_index, (paragraph_index, properties) in enumerate(iter_picture_properties(document), 1):
@@ -82,11 +83,11 @@ def build_reader_preview(document: WordDocument, audit: Audit, version: str) -> 
                 else:
                     items.append(ReaderItem(type="paragraph", text=text, issue="review" if paragraph_finding else None,
                                             finding_id=paragraph_finding.id if paragraph_finding else None))
-            for link_index, link in enumerate(iter_links(block._p)):
+            for link in paragraph_links[para_index - 1]:
                 label = link.label.strip()
                 if label:
                     issue = link_label_issue(label)
-                    fid = f"link-{para_index:03d}-{link_index + 1:03d}"
+                    fid = f"link-{para_index:03d}-{link.index + 1:03d}"
                     items.append(ReaderItem(type="link", text=f"Link: {label}", issue=issue, finding_id=fid if issue else None))
         else:
             table_index = table_numbers[block._tbl]

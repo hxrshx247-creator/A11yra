@@ -1,5 +1,6 @@
 import re
 from dataclasses import dataclass
+from itertools import groupby
 from urllib.parse import unquote, urlsplit
 
 from docx.document import Document
@@ -21,10 +22,12 @@ class Link:
     element: BaseOxmlElement  # For a complex field, the run that opens it.
     text_nodes: list[BaseOxmlElement]
     instruction: str = ""
+    index: int = 0  # Saved in finding IDs and locators. Not always the reading order.
 
     @property
     def label(self) -> str:
-        return "".join(node.text or "" for node in self.text_nodes)
+        paragraphs = groupby(self.text_nodes, key=lambda node: next(node.iterancestors(qn("w:p"))))
+        return " ".join("".join(node.text or "" for node in nodes) for _, nodes in paragraphs)
 
 
 @dataclass
@@ -32,56 +35,77 @@ class _ComplexField:
     link: Link
     in_result: bool = False
     closed: bool = False
+    label_owner: Link | None = None  # The innermost link that text in this field's result belongs to.
 
 
 def _is_hyperlink(instruction: str) -> bool:
     return re.match(r"\s*HYPERLINK(?:\s|$)", instruction, re.IGNORECASE) is not None
 
 
-def iter_links(paragraph):
-    """Yield links in a paragraph in document order.
+def _paragraph_links(candidates: list[Link | _ComplexField]) -> list[Link]:
+    # Number complex fields after the other links so positions saved by audits that
+    # did not count complex fields still point to the same link.
+    simple = [item for item in candidates if isinstance(item, Link)]
+    fields = [item.link for item in candidates if isinstance(item, _ComplexField)
+              and item.closed and _is_hyperlink(item.link.instruction)]
+    for index, link in enumerate(simple + fields):
+        link.index = index
+    links = (item if isinstance(item, Link) else item.link for item in candidates)
+    kept = {id(link) for link in simple + fields}
+    return [link for link in links if id(link) in kept]
+
+
+def links_by_paragraph(document: Document) -> list[list[Link]]:
+    """Return each body paragraph's links in reading order, aligned with body_paragraphs.
 
     Word stores a complex field as sibling runs: begin, instruction, separate, result, end.
-    Fields can nest. A field that continues into another paragraph is not treated as a link.
+    Fields can nest and can end in a later paragraph. A link belongs to the paragraph it starts in.
     """
-    links: list[Link | _ComplexField] = []
+    paragraphs: list[list[Link | _ComplexField]] = []
     open_fields: list[_ComplexField] = []
-    nodes = paragraph.xpath(
-        ".//*[self::w:hyperlink or self::w:fldSimple or self::w:fldChar or self::w:instrText or self::w:t]"
-        f"[{BODY_CONTENT}]"
+    nodes = document.element.body.xpath(
+        ".//*[self::w:p or self::w:hyperlink or self::w:fldSimple or self::w:fldChar"
+        f" or self::w:instrText or self::w:t][{BODY_CONTENT}]"
     )
     for node in nodes:
-        if node.tag == qn("w:hyperlink"):
-            links.append(Link(node, visible_text_nodes(node)))
+        field = open_fields[-1] if open_fields else None
+        if node.tag == qn("w:p"):
+            paragraphs.append([])
+        elif node.tag == qn("w:hyperlink"):
+            paragraphs[-1].append(Link(node, visible_text_nodes(node)))
         elif node.tag == qn("w:fldSimple"):
             instruction = node.get(qn("w:instr"), "")
             if _is_hyperlink(instruction):
-                links.append(Link(node, visible_text_nodes(node), instruction))
+                paragraphs[-1].append(Link(node, visible_text_nodes(node), instruction))
         elif node.tag == qn("w:fldChar"):
             kind = node.get(qn("w:fldCharType"))
             if kind == "begin":
                 field = _ComplexField(Link(node.getparent(), []))
-                links.append(field)
+                paragraphs[-1].append(field)
                 open_fields.append(field)
-            elif open_fields and kind == "separate":
-                open_fields[-1].in_result = True
-            elif open_fields and kind == "end":
+            elif field and kind == "separate":
+                field.in_result = True
+                if _is_hyperlink(field.link.instruction):
+                    field.label_owner = field.link
+                elif len(open_fields) > 1:
+                    field.label_owner = open_fields[-2].label_owner
+            elif field and kind == "end":
                 open_fields.pop().closed = True
         elif node.tag == qn("w:instrText"):
-            if open_fields and not open_fields[-1].in_result:
-                open_fields[-1].link.instruction += node.text or ""
-        else:
-            for field in open_fields:
-                # Text inside a field's instruction is not part of any enclosing label.
-                if not field.in_result:
-                    break
-                field.link.text_nodes.append(node)
+            if field and not field.in_result:
+                field.link.instruction += node.text or ""
+        elif field and field.label_owner:
+            field.label_owner.text_nodes.append(node)
 
-    for link in links:
-        if isinstance(link, Link):
-            yield link
-        elif link.closed and _is_hyperlink(link.link.instruction):
-            yield link.link
+    return [_paragraph_links(candidates) for candidates in paragraphs]
+
+
+def find_link(document: Document, paragraph_index: int, link_index: int) -> Link | None:
+    """Return the link at a position saved in a finding."""
+    paragraphs = links_by_paragraph(document)
+    if paragraph_index >= len(paragraphs):
+        return None
+    return next((link for link in paragraphs[paragraph_index] if link.index == link_index), None)
 
 
 def link_label_issue(label: str) -> str | None:
@@ -116,8 +140,9 @@ def check_links(document: Document) -> tuple[Check, list[Finding]]:
     """Check whether links in the document have descriptive labels."""
     findings: list[Finding] = []
     link_count = 0
-    for paragraph_index, paragraph in enumerate(body_paragraphs(document)):
-        for link_index, link in enumerate(iter_links(paragraph)):
+    paragraphs = zip(body_paragraphs(document), links_by_paragraph(document), strict=True)
+    for paragraph_index, (paragraph, links) in enumerate(paragraphs):
+        for link_number, link in enumerate(links, start=1):
             link_count += 1
             label = link.label
             kind = link_label_issue(label)
@@ -128,7 +153,7 @@ def check_links(document: Document) -> tuple[Check, list[Finding]]:
             shown_label = excerpt(label)
             if kind == "url":
                 shown_label = excerpt(label.split("?", 1)[0].split("#", 1)[0])
-            evidence = f'Link {link_index + 1} in paragraph {paragraph_index + 1} is labeled “{shown_label}”.'
+            evidence = f'Link {link_number} in paragraph {paragraph_index + 1} is labeled “{shown_label}”.'
             if destination:
                 evidence += f" It points to {destination}."
             if kind == "generic" and context != shown_label:
@@ -141,10 +166,10 @@ def check_links(document: Document) -> tuple[Check, list[Finding]]:
                           f'Replace “{shown_label}” with the name of the page or action'
                           f'{f" at {destination}" if destination else " described by this paragraph"}.')
             findings.append(Finding(
-                id=f"link-{paragraph_index + 1:03d}-{link_index + 1:03d}",
+                id=f"link-{paragraph_index + 1:03d}-{link.index + 1:03d}",
                 check_id="links",
-                location=f"Link {link_index + 1}, paragraph {paragraph_index + 1}",
-                locator={"paragraph_index": paragraph_index, "link_index": link_index},
+                location=f"Link {link_number}, paragraph {paragraph_index + 1}",
+                locator={"paragraph_index": paragraph_index, "link_index": link.index},
                 evidence=evidence,
                 barrier=barrier,
                 suggestion=suggestion,
